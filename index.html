@@ -1,0 +1,190 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Usage Log</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 16px; background: #f4f6f8; color: #1f2933; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  [hidden] { display: none !important; }
+  #updated { font-size: 13px; color: #667; }
+  #msg { margin-top: 12px; padding: 12px; border-radius: 8px; background: #fef3c7; }
+  #msg.ok { background: #dcfce7; }
+  #cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .card { background: #fff; border-radius: 10px; padding: 14px; border-left: 6px solid #16a34a; }
+  .card.busy { border-left-color: #dc2626; }
+  .card b { font-size: 19px; }
+  .card div { margin-top: 4px; font-size: 14px; }
+  label { display: block; margin-top: 12px; font-size: 14px; font-weight: bold; }
+  input, select { width: 100%; box-sizing: border-box; padding: 12px; margin-top: 4px;
+          font-size: 16px; border: 1px solid #ccd; border-radius: 8px; background: #fff; }
+  button { width: 100%; margin-top: 18px; padding: 16px; font-size: 18px; font-weight: bold;
+           border: 0; border-radius: 10px; color: #fff; background: #16a34a; }
+  button.back { background: #dc2626; }
+  button:disabled { opacity: .5; }
+  a { display: inline-block; margin-top: 18px; color: #1d4ed8; }
+  .wrap { overflow-x: auto; background: #fff; border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <h1>Car Usage Log</h1>
+  <div id="updated">Loading...</div>
+  <div id="msg" hidden></div>
+  <h2 id="statusTitle">Current status</h2>
+  <div id="cars"></div>
+
+  <form id="form" hidden novalidate>
+    <label>Driver name<input id="name"></label>
+    <label>Odometer reading (km)<input id="odo" type="number" inputmode="decimal" min="0" step="any"></label>
+    <label>Fuel level<select id="fuel"><option value="">Select...</option></select></label>
+    <label id="destBox">Destination / purpose<input id="dest"></label>
+    <label>Notes / damage (if any)<input id="note"></label>
+    <button id="send"></button>
+  </form>
+  <a id="home" hidden>View all cars</a>
+
+  <div id="board" hidden>
+    <h2>History (latest 200 records)</h2>
+    <input id="search" placeholder="Search plate no., name or destination">
+    <div class="wrap"><table><thead><tr>
+      <th>Time</th><th>Plate No.</th><th>Status</th><th>Name</th><th>Odometer</th>
+      <th>Distance (km)</th><th>Fuel</th><th>Destination</th><th>Notes</th>
+    </tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+<script>
+  // PASTE your Apps Script Web app URL (ends with /exec) between the quote marks
+  var API_URL = '';
+
+  var cfg = {
+    car: new URLSearchParams(location.search).get('car') || '',
+    fuel: ['Empty (E)', 'Quarter', 'Half', 'Three quarters', 'Full (F)'],
+    out: 'Start trip', back: 'Return'
+  };
+  var data = null, mode = '', sending = false;
+  function $(id) { return document.getElementById(id); }
+  function el(tag, text, parent) {
+    var e = document.createElement(tag);
+    e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+  function say(text, ok) {
+    $('msg').textContent = text;
+    $('msg').className = ok ? 'ok' : '';
+    $('msg').hidden = !text;
+  }
+  function render() {
+    $('updated').textContent = 'Last updated: ' + data.updated;
+    var cars = $('cars');
+    cars.textContent = '';
+    data.cars.forEach(function (c) {
+      if (cfg.car && c.plate !== cfg.car) return;
+      var card = el('div', '', cars);
+      card.className = c.inUse ? 'card busy' : 'card';
+      el('b', c.plate, card);
+      el('div', c.inUse ? 'ON THE ROAD' : 'AVAILABLE', card);
+      if (c.time) {
+        el('div', (c.inUse ? 'Driver: ' : 'Last user: ') + c.name, card);
+        el('div', (c.inUse ? 'Since: ' : 'Returned: ') + c.time, card);
+        if (c.inUse) el('div', 'Destination: ' + c.dest, card);
+        el('div', 'Odometer: ' + c.odo + ' km | Fuel: ' + c.fuel, card);
+        if (c.note) el('div', 'Notes: ' + c.note, card);
+      }
+      if (cfg.car) showForm(c);
+    });
+    if (cfg.car) return;
+    $('board').hidden = false;
+    var find = $('search').value.toLowerCase();
+    var rows = $('rows');
+    rows.textContent = '';
+    data.history.forEach(function (r) {
+      if ((r.plate + ' ' + r.name + ' ' + r.dest).toLowerCase().indexOf(find) === -1) return;
+      var tr = el('tr', '', rows);
+      [r.time, r.plate, r.status, r.name, r.odo, r.distance, r.fuel, r.dest, r.note]
+        .forEach(function (v) { el('td', v, tr); });
+    });
+  }
+  // Only reset the form when the status changes, so a refresh keeps what was typed
+  function showForm(c) {
+    var next = c.inUse ? cfg.back : cfg.out;
+    if (cfg.done || next === mode) return;
+    mode = next;
+    $('form').reset();
+    $('form').hidden = false;
+    $('name').value = c.inUse ? c.name : '';
+    $('destBox').hidden = c.inUse;
+    $('odo').placeholder = c.odo ? 'Last reading: ' + c.odo : '';
+    $('send').textContent = c.inUse ? 'RETURN' : 'START TRIP';
+    $('send').className = c.inUse ? 'back' : '';
+  }
+  // Talks to Google without sending any Google login (credentials: 'omit')
+  function call(body) {
+    if (!API_URL) return Promise.reject(new Error('API_URL is empty. Paste your /exec link into index.html.'));
+    var options = { credentials: 'omit', cache: 'no-store' };
+    if (body) { options.method = 'POST'; options.body = JSON.stringify(body); }
+    return fetch(API_URL.trim(), options)
+      .then(function (r) { return r.json(); })
+      .catch(function () {
+        throw new Error('Cannot reach the records. Check your internet, API_URL and that access is set to Anyone.');
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.error);
+        return r.data;
+      });
+  }
+  function load() {
+    if (sending) return;
+    call().then(function (d) {
+      if (sending) return;
+      data = d;
+      if (cfg.car && !d.cars.some(function (c) { return c.plate === cfg.car; })) {
+        $('form').hidden = true;
+        say('Car "' + cfg.car + '" is not in the CARS list. Update CARS, deploy a New version and use the new QR.');
+      }
+      render();
+    }).catch(function (e) { say(e.message); });
+  }
+  $('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (sending) return;
+    sending = true;
+    $('send').disabled = true;
+    say('Sending...');
+    var done = mode;
+    call({
+      car: cfg.car, action: mode, name: $('name').value, odo: $('odo').value,
+      fuel: $('fuel').value, dest: $('dest').value, note: $('note').value
+    }).then(function (d) {
+      sending = false;
+      data = d;
+      $('form').hidden = true;
+      $('send').disabled = false;
+      say(done === cfg.out
+        ? 'Recorded: TRIP STARTED. Scan the QR again when you return.'
+        : 'Recorded: CAR RETURNED. Thank you.', true);
+      // Hide the form after sending: scan again for the next action
+      cfg.done = true;
+      render();
+    }).catch(function (e) {
+      sending = false;
+      $('send').disabled = false;
+      say(e.message);
+      load();
+    });
+  });
+  cfg.fuel.forEach(function (f) { el('option', f, $('fuel')).value = f; });
+  if (cfg.car) {
+    $('statusTitle').textContent = 'Your car';
+    $('home').href = location.pathname;
+    $('home').hidden = false;
+  }
+  $('search').addEventListener('input', function () { if (data) render(); });
+  load();
+  setInterval(function () { if (!cfg.done) load(); }, 30000);
+</script>
+</body>
+</html>
