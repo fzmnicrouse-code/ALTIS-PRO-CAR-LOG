@@ -41,7 +41,7 @@
     <label>Driver name<input id="name"></label>
     <label>Odometer reading (km)<input id="odo" type="number" inputmode="decimal" min="0" step="any"></label>
     <label id="destBox">Destination / purpose<input id="dest"></label>
-    <label id="extraBox">Additional destination (if any, e.g. emergency)<input id="extra"></label>
+    <label id="extraBox">Additional destination (if any,)<input id="extra"></label>
     <label>Notes / damage (if any)<input id="note"></label>
     <button id="send"></button>
   </form>
@@ -57,7 +57,7 @@
   </div>
 <script>
   // PASTE your Apps Script Web app URL (ends with /exec) between the quote marks
-  var API_URL = '';
+  var API_URL = 'https://script.google.com/macros/s/AKfycbzQM5UhKNn9x0iHORUxcOcKlEbe78rUybTJR_g5Lr1oj3QdmIFICrz3pbmsgDfPd3it/exec';
 
   var cfg = {
     car: new URLSearchParams(location.search).get('car') || '',
