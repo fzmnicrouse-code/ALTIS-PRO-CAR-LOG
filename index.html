@@ -40,8 +40,8 @@
   <form id="form" hidden novalidate>
     <label>Driver name<input id="name"></label>
     <label>Odometer reading (km)<input id="odo" type="number" inputmode="decimal" min="0" step="any"></label>
-    <label>Fuel level<select id="fuel"><option value="">Select...</option></select></label>
     <label id="destBox">Destination / purpose<input id="dest"></label>
+    <label id="extraBox">Additional destination (if any, e.g. emergency)<input id="extra"></label>
     <label>Notes / damage (if any)<input id="note"></label>
     <button id="send"></button>
   </form>
@@ -52,16 +52,15 @@
     <input id="search" placeholder="Search plate no., name or destination">
     <div class="wrap"><table><thead><tr>
       <th>Time</th><th>Plate No.</th><th>Status</th><th>Name</th><th>Odometer</th>
-      <th>Distance (km)</th><th>Fuel</th><th>Destination</th><th>Notes</th>
+      <th>Distance (km)</th><th>Destination</th><th>Extra destination</th><th>Notes</th>
     </tr></thead><tbody id="rows"></tbody></table></div>
   </div>
 <script>
   // PASTE your Apps Script Web app URL (ends with /exec) between the quote marks
-  var API_URL = 'https://script.google.com/macros/s/AKfycbzQM5UhKNn9x0iHORUxcOcKlEbe78rUybTJR_g5Lr1oj3QdmIFICrz3pbmsgDfPd3it/exec';
+  var API_URL = '';
 
   var cfg = {
     car: new URLSearchParams(location.search).get('car') || '',
-    fuel: ['Empty (E)', 'Quarter', 'Half', 'Three quarters', 'Full (F)'],
     out: 'Start trip', back: 'Return'
   };
   var data = null, mode = '', sending = false;
@@ -91,7 +90,8 @@
         el('div', (c.inUse ? 'Driver: ' : 'Last user: ') + c.name, card);
         el('div', (c.inUse ? 'Since: ' : 'Returned: ') + c.time, card);
         if (c.inUse) el('div', 'Destination: ' + c.dest, card);
-        el('div', 'Odometer: ' + c.odo + ' km | Fuel: ' + c.fuel, card);
+        if (c.extra) el('div', 'Extra destination: ' + c.extra, card);
+        el('div', 'Odometer: ' + c.odo + ' km', card);
         if (c.note) el('div', 'Notes: ' + c.note, card);
       }
       if (cfg.car) showForm(c);
@@ -104,7 +104,7 @@
     data.history.forEach(function (r) {
       if ((r.plate + ' ' + r.name + ' ' + r.dest).toLowerCase().indexOf(find) === -1) return;
       var tr = el('tr', '', rows);
-      [r.time, r.plate, r.status, r.name, r.odo, r.distance, r.fuel, r.dest, r.note]
+      [r.time, r.plate, r.status, r.name, r.odo, r.distance, r.dest, r.extra, r.note]
         .forEach(function (v) { el('td', v, tr); });
     });
   }
@@ -117,6 +117,7 @@
     $('form').hidden = false;
     $('name').value = c.inUse ? c.name : '';
     $('destBox').hidden = c.inUse;
+    $('extraBox').hidden = !c.inUse;
     $('odo').placeholder = c.odo ? 'Last reading: ' + c.odo : '';
     $('send').textContent = c.inUse ? 'RETURN' : 'START TRIP';
     $('send').className = c.inUse ? 'back' : '';
@@ -157,7 +158,7 @@
     var done = mode;
     call({
       car: cfg.car, action: mode, name: $('name').value, odo: $('odo').value,
-      fuel: $('fuel').value, dest: $('dest').value, note: $('note').value
+      dest: $('dest').value, extra: $('extra').value, note: $('note').value
     }).then(function (d) {
       sending = false;
       data = d;
@@ -176,7 +177,6 @@
       load();
     });
   });
-  cfg.fuel.forEach(function (f) { el('option', f, $('fuel')).value = f; });
   if (cfg.car) {
     $('statusTitle').textContent = 'Your car';
     $('home').href = location.pathname;
